@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0"
+    />
+    <title>Simple Store</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font-family: system-ui, sans-serif;
+      }
+
+      body {
+        margin: 0;
+        background: #f3f4f6;
+        color: #111827;
+      }
+
+      header {
+        background: #1f2937;
+        color: #ffffff;
+        padding: 1.5rem 2rem;
+        text-align: center;
+      }
+
+      main {
+        display: grid;
+        gap: 2rem;
+        padding: 2rem;
+        grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      }
+
+      #products {
+        display: grid;
+        gap: 1.25rem;
+      }
+
+      .product,
+      .checkout {
+        background: #ffffff;
+        border-radius: 0.75rem;
+        padding: 1.5rem;
+        box-shadow: 0 10px 25px rgba(15, 23, 42, 0.08);
+      }
+
+      .product h2 {
+        margin: 0 0 0.5rem;
+      }
+
+      .product button {
+        margin-top: 1rem;
+        padding: 0.6rem 1rem;
+        border: none;
+        border-radius: 0.5rem;
+        background: #2563eb;
+        color: #ffffff;
+        cursor: pointer;
+        font-weight: 600;
+      }
+
+      .product button:disabled {
+        opacity: 0.4;
+        cursor: not-allowed;
+      }
+
+      .cart-items {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .cart-items li {
+        display: flex;
+        justify-content: space-between;
+        padding: 0.35rem 0;
+        border-bottom: 1px solid #e5e7eb;
+        font-size: 0.95rem;
+      }
+
+      form {
+        display: grid;
+        gap: 0.85rem;
+        margin-top: 1rem;
+      }
+
+      label {
+        font-size: 0.85rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+      }
+
+      input {
+        padding: 0.65rem;
+        border-radius: 0.6rem;
+        border: 1px solid #d1d5db;
+        font-size: 1rem;
+      }
+
+      input:focus {
+        outline: 3px solid rgba(37, 99, 235, 0.25);
+        border-color: #2563eb;
+      }
+
+      #checkout-btn {
+        background: #16a34a;
+        color: #ffffff;
+        border: none;
+        padding: 0.9rem;
+        border-radius: 0.65rem;
+        font-size: 1rem;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      #checkout-btn:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+
+      #message {
+        margin-top: 1rem;
+        padding: 0.75rem;
+        border-radius: 0.5rem;
+        font-weight: 500;
+        display: none;
+      }
+
+      #message.error {
+        background: #fee2e2;
+        color: #991b1b;
+      }
+
+      #message.success {
+        background: #dcfce7;
+        color: #166534;
+      }
+
+      @media (max-width: 680px) {
+        main {
+          grid-template-columns: 1fr;
+          padding: 1.5rem;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Simple Store</h1>
+      <p>Demo e-commerce experience with Midtrans Snap checkout.</p>
+    </header>
+
+    <main>
+      <section id="products"></section>
+
+      <section class="checkout">
+        <h2>Your Cart</h2>
+        <ul class="cart-items" id="cart-items"></ul>
+        <p id="cart-empty">Cart is empty</p>
+        <p><strong>Total:</strong> <span id="cart-total">0</span> IDR</p>
+
+        <form id="checkout-form">
+          <div>
+            <label for="first-name">First Name</label>
+            <input
+              type="text"
+              id="first-name"
+              name="first_name"
+              placeholder="Jane"
+              required
+            />
+          </div>
+          <div>
+            <label for="last-name">Last Name</label>
+            <input
+              type="text"
+              id="last-name"
+              name="last_name"
+              placeholder="Doe"
+            />
+          </div>
+          <div>
+            <label for="email">Email</label>
+            <input
+              type="email"
+              id="email"
+              name="email"
+              placeholder="jane@example.com"
+              required
+            />
+          </div>
+          <div>
+            <label for="phone">Phone</label>
+            <input
+              type="tel"
+              id="phone"
+              name="phone"
+              placeholder="+62 812-3456-7890"
+            />
+          </div>
+          <button id="checkout-btn" type="submit" disabled>
+            Checkout with Midtrans
+          </button>
+        </form>
+
+        <div id="message"></div>
+      </section>
+    </main>
+
+    <script>
+      const productsContainer = document.getElementById("products");
+      const cartList = document.getElementById("cart-items");
+      const cartEmptyLabel = document.getElementById("cart-empty");
+      const cartTotalLabel = document.getElementById("cart-total");
+      const checkoutBtn = document.getElementById("checkout-btn");
+      const messageBox = document.getElementById("message");
+
+      const cart = new Map();
+      let clientKeyLoaded = false;
+
+      function formatCurrency(amount) {
+        return new Intl.NumberFormat("id-ID", {
+          style: "decimal",
+          maximumFractionDigits: 0,
+        }).format(amount);
+      }
+
+      function showMessage(text, state) {
+        messageBox.textContent = text;
+        messageBox.className = state;
+        messageBox.style.display = "block";
+      }
+
+      function clearMessage() {
+        messageBox.textContent = "";
+        messageBox.className = "";
+        messageBox.style.display = "none";
+      }
+
+      function addToCart(product) {
+        const existing = cart.get(product.id) || {
+          ...product,
+          quantity: 0,
+        };
+        existing.quantity += 1;
+        cart.set(product.id, existing);
+        renderCart();
+      }
+
+      function renderProducts(products) {
+        productsContainer.innerHTML = "";
+        products.forEach((product) => {
+          const article = document.createElement("article");
+          article.className = "product";
+          article.innerHTML = `
+            <h2>${product.name}</h2>
+            <p>${product.description ?? ""}</p>
+            <p><strong>${formatCurrency(product.price)}</strong> ${product.currency}</p>
+            <button type="button">Add to cart</button>
+          `;
+
+          article
+            .querySelector("button")
+            .addEventListener("click", () => addToCart(product));
+          productsContainer.appendChild(article);
+        });
+      }
+
+      function renderCart() {
+        cartList.innerHTML = "";
+        let total = 0;
+
+        cart.forEach((item) => {
+          total += item.price * item.quantity;
+          const li = document.createElement("li");
+          li.textContent = `${item.name} × ${item.quantity}`;
+          const span = document.createElement("span");
+          span.textContent = `${formatCurrency(item.price * item.quantity)} ${
+            item.currency
+          }`;
+          li.appendChild(span);
+          cartList.appendChild(li);
+        });
+
+        cartEmptyLabel.style.display = cart.size ? "none" : "block";
+        cartTotalLabel.textContent = formatCurrency(total);
+        checkoutBtn.disabled = cart.size === 0 || !clientKeyLoaded;
+      }
+
+      async function fetchProducts() {
+        const response = await fetch("/api/products");
+        if (!response.ok) throw new Error("Unable to load products");
+        const payload = await response.json();
+        renderProducts(payload.products ?? []);
+      }
+
+      async function loadSnapScript(clientKey) {
+        return new Promise((resolve, reject) => {
+          const script = document.createElement("script");
+          script.src = "https://app.sandbox.midtrans.com/snap/snap.js";
+          script.dataset.clientKey = clientKey;
+          script.onload = resolve;
+          script.onerror = () => reject(new Error("Failed to load Snap script"));
+          document.head.appendChild(script);
+        });
+      }
+
+      async function fetchConfig() {
+        const response = await fetch("/api/config");
+        if (!response.ok) throw new Error("Midtrans configuration missing");
+        const payload = await response.json();
+        if (!payload.clientKey) throw new Error("Midtrans client key not provided");
+        await loadSnapScript(payload.clientKey);
+        clientKeyLoaded = true;
+        renderCart();
+      }
+
+      async function createTransaction(payload) {
+        const response = await fetch("/api/checkout", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(payload),
+        });
+        const result = await response.json();
+        if (!response.ok) {
+          throw new Error(result.error ?? "Checkout failed");
+        }
+        return result;
+      }
+
+      document
+        .getElementById("checkout-form")
+        .addEventListener("submit", async (event) => {
+          event.preventDefault();
+          clearMessage();
+          checkoutBtn.disabled = true;
+
+          const formData = new FormData(event.target);
+          const customer = Object.fromEntries(formData.entries());
+
+          const items = Array.from(cart.values()).map((item) => ({
+            id: item.id,
+            name: item.name,
+            price: item.price,
+            quantity: item.quantity,
+          }));
+
+          try {
+            const result = await createTransaction({ customer, items });
+            showMessage("Redirecting to payment...", "success");
+            if (window.snap && result.token) {
+              window.snap.pay(result.token, {
+                onSuccess: (snapResult) => {
+                  console.log("Payment success", snapResult);
+                  showMessage("Payment succeeded! Check console for details.", "success");
+                  cart.clear();
+                  renderCart();
+                },
+                onPending: (snapResult) => {
+                  console.log("Payment pending", snapResult);
+                  showMessage("Payment pending. You can complete it later.", "success");
+                },
+                onError: (snapResult) => {
+                  console.error("Payment error", snapResult);
+                  showMessage("Payment failed. See console for details.", "error");
+                },
+                onClose: () => {
+                  showMessage("Payment popup closed.", "error");
+                },
+              });
+            } else if (result.redirectUrl) {
+              window.location.href = result.redirectUrl;
+            } else {
+              showMessage("Transaction created, but redirect URL missing.", "error");
+            }
+          } catch (error) {
+            console.error(error);
+            showMessage(error.message, "error");
+          } finally {
+            checkoutBtn.disabled = cart.size === 0 || !clientKeyLoaded;
+          }
+        });
+
+      Promise.all([fetchConfig(), fetchProducts()])
+        .then(() => {
+          renderCart();
+        })
+        .catch((error) => {
+          console.error(error);
+          showMessage(error.message, "error");
+        });
+    </script>
+  </body>
+</html>
